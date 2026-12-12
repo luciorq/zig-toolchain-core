@@ -14,14 +14,17 @@ The zig version is 0.17.1.
 | path | what |
 |---|---|
 | `src/shim/setjmp.zig` | x86_64-windows-gnu link shim: objects from upstream zig and from conda-forge zig link together (register M-3) |
-| `src/root.zig` | root of the shared Zig code; the wrapper core and the linker table land here (M-1, M-2) |
-| `tests/table/` | the shared wrapper test table and its format |
+| `src/root.zig` | root of the shared Zig code; the wrapper core lands here (M-1) |
+| `src/rewrite.zig` | `rewrite(allocator, tool, target, env, in)`, the entry point the test table tests; one step per rule group |
+| `src/linker_args.zig` | rule group M-2: linker options zig cc cannot take, out of `-Wl,` and `-Xlinker` |
+| `tests/table/` | the shared wrapper test table, its format and its runner (`runner.zig`) |
 | `tests/shim/` | setjmp/longjmp across two objects, linked with the shim |
 | `tools/tree-hash.zig` | one sha256 for a directory tree, to check a vendored copy |
 
 ```sh
 zig build        # zig-out/lib/x86_64-windows-gnu/setjmp-shim.o
-zig build test   # unit tests; zig-out/bin/setjmp-shim-test.exe
+zig build test   # unit tests, the test table; zig-out/bin/setjmp-shim-test.exe
+zig build test -Dzig=upstream   # also the table rows for that zig (or conda_forge)
 ```
 
 `setjmp-shim-test.exe` prints `lib_run=7` and `ok` on Windows.
