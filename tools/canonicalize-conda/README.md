@@ -83,5 +83,6 @@ version is pinned too.
    flang-pixi's packages with `--epoch 1796688000` and no maps, and each
    sha256 must stay as listed. The packages come from flang-pixi's CI
    run artifacts for the listed commit (too large to check in). The
-   reference passes the fixture test (2026-12-12); the flang vectors are
-   added after flang-pixi's cross-host check of the new rule.
+   reference passes both tests (2026-12-12). The vectors are flang-pixi
+   commit 4302f080, CI run 48957478115, each equal to an independent
+   local build (omega, omicron, delta win2025 VM).
