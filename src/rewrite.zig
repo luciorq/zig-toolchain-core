@@ -6,11 +6,20 @@
 //! Each rule group is its own file under src/ and one step here, in a
 //! fixed order. The groups so far:
 //!
-//! - linker_args.zig (register M-2): linker options zig cc cannot take,
-//!   out of -Wl, and -Xlinker; for `cc` and `cxx`, on every target.
+//! 1. linker_args.zig (register M-2): linker options zig cc cannot
+//!    take, out of -Wl, and -Xlinker; for `cc` and `cxx`, on every
+//!    target.
+//! 2. link_rules.zig (M-6, D-10): on linux and macOS links,
+//!    -Wl,--strip-debug when nothing asks for debug info (it reads
+//!    `facts.debug_inputs`); on Windows image links, /OPT:NOICF in
+//!    _LINK_ (the one variable a rule sets so far; it reads the caller's
+//!    _LINK_ from `env`) and -Wl,-Brepro. For `cc` and `cxx`. After
+//!    linker_args, so it sees the words as zig will; the words it adds
+//!    go at the end.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const linker_args = @import("linker_args.zig");
+const link_rules = @import("link_rules.zig");
 
 /// The program the words were given to.
 pub const Tool = enum {
@@ -75,17 +84,14 @@ pub fn rewrite(
     facts: Facts,
     in: []const []const u8,
 ) Allocator.Error!Result {
-    // no rule reads them yet
-    _ = target;
-    _ = env;
-    _ = facts;
-    var words = in;
     switch (tool) {
-        .cc, .cxx => words = try linker_args.rewrite(allocator, words),
+        .cc, .cxx => {
+            const words = try linker_args.rewrite(allocator, in);
+            return .{ .out = try link_rules.rewrite(allocator, target, env, facts, words) };
+        },
         // linker words come without -Wl, and -Xlinker: no rule yet
-        .ld => {},
+        .ld => return .{ .out = .{ .words = in } },
     }
-    return .{ .out = .{ .words = words } };
 }
 
 test "linker words are rewritten for cc and c++, not for the linker" {
@@ -101,6 +107,24 @@ test "linker words are rewritten for cc and c++, not for the linker" {
     }
     const r = try rewrite(a, .ld, "x86_64-linux-gnu", &.{}, .{}, in);
     try std.testing.expectEqual(in.ptr, r.out.words.ptr);
+}
+
+test "link rules: after linker_args, for cc and c++, not for the linker" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const in: []const []const u8 = &.{ "-shared", "-o", "p.dll", "a.o", "-Wl,-lm" };
+    for ([_]Tool{ .cc, .cxx }) |t| {
+        const r = try rewrite(a, t, "x86_64-windows-gnu", &.{.{ "_LINK_", "/VERBOSE" }}, .{}, in);
+        const want: []const []const u8 = &.{ "-shared", "-o", "p.dll", "a.o", "-lm", "-Wl,-Brepro" };
+        try std.testing.expectEqual(want.len, r.out.words.len);
+        for (want, r.out.words) |w, x| try std.testing.expectEqualStrings(w, x);
+        try std.testing.expectEqual(@as(usize, 1), r.out.env.len);
+        try std.testing.expectEqualStrings("/OPT:NOICF /VERBOSE", r.out.env[0][1]);
+    }
+    const r = try rewrite(a, .ld, "x86_64-windows-gnu", &.{}, .{ .debug_inputs = false }, in);
+    try std.testing.expectEqual(in.ptr, r.out.words.ptr);
+    try std.testing.expectEqual(@as(usize, 0), r.out.env.len);
 }
 
 test getEnv {
