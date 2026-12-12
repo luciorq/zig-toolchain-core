@@ -17,6 +17,10 @@ pub const Result = entry.Result;
 /// Rule group M-2: linker options zig cc cannot take.
 pub const linker_args = @import("linker_args.zig");
 
+/// Whether a link's input objects have debug info, for
+/// `Facts.debug_inputs`.
+pub const debug_info = @import("debug_info.zig");
+
 test {
     std.testing.refAllDecls(@This());
     _ = entry;

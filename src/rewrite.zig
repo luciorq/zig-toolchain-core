@@ -42,7 +42,7 @@ pub fn getEnv(env: Env, name: []const u8) ?[]const u8 {
 /// the caller leaves at its default is unknown, and no rule guesses it.
 pub const Facts = struct {
     /// Whether an input object of the link has debug info. null: the
-    /// caller did not look.
+    /// caller did not look. `debug_info.anyInput` computes it.
     debug_inputs: ?bool = null,
 };
 
