@@ -1,7 +1,7 @@
 # The shared test table
 
 One table of compiler-wrapper cases that all three repositories run in
-CI (register M-1, M-2). A row says: these words given to this tool, for
+CI (register M-1, M-2, M-6, D-10). A row says: these words given to this tool, for
 this target, become these words for zig, with these environment
 variables set for it.
 
@@ -28,7 +28,7 @@ defaults; that is a stopgap only.
 
 ## Format
 
-One ZON file per rule group (`linker.zon`, `debug.zon`, ...), each a
+One ZON file per rule group (`linker.zon`, `link.zon`, ...), each a
 list of rows:
 
 ```zig
@@ -76,11 +76,22 @@ Optional fields:
 
 - One rule per row. A case that combines rules (for example
   `-Wl,-L,dir,--exclude-libs,ALL`) is split into one row per rule.
+  When the words for one rule also start another, the row holds the
+  other rule off with its other fields, so `.out` and `.env_out` show
+  its own rule only. A Windows image link starts both Windows link
+  rules: a row for another rule ends with `-Wl,-Brepro` (in `.in` and
+  `.out`) and sets `_LINK_` to `/OPT:NOICF` in `.env`. The strip rule
+  starts only on a row that gives `.facts = .{ .debug_inputs = false }`.
 - One spelling per row. Give each spelling its own row: `-Wl` with one
   item, `-Wl` with two items, `-Xlinker` pairs, and the bare forms (such
   as `-z muldefs`, `--disable-auto-import`).
-- Id ranges: `M2-001` to `M2-099` hold the linker rules taken over from
-  r-zig-pixi's linker_args.zig, in its order.
+- Id ranges:
+  - `M2-001` to `M2-099`: the linker rules taken over from r-zig-pixi's
+    linker_args.zig, in its order (`linker.zon`).
+  - `M6-001` to `M6-099`: the strip rule (linux, macOS) and the NOICF
+    rule (Windows) of `src/link_rules.zig` (`link.zon`).
+  - `D10-001` to `D10-099`: the -Brepro rule (Windows) of
+    `src/link_rules.zig` (`link.zon`).
 
 ## Running
 
