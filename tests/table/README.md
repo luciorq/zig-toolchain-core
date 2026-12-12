@@ -68,3 +68,15 @@ Optional fields:
   as `-z muldefs`, `--disable-auto-import`).
 - Id ranges: `M2-001` to `M2-099` hold the linker rules taken over from
   r-zig-pixi's linker_args.zig, in its order.
+
+## Running
+
+`zig build test` runs `runner.zig` on this directory: every row of
+every `*.zon` file, against `rewrite` in `src/rewrite.zig`. A row for
+`"any"` target runs for each OS and CPU the repositories build for.
+Rows for one zig run only with `-Dzig=upstream` or `-Dzig=conda_forge`
+and are skipped otherwise. The runner also checks each row's own
+fields: unique ids over all files, a `.keep` row's `.out` equal to its
+`.in`, a `.rewrite` or `.drop` row's not, and a `.message` on `.fail`
+rows only. A new rule group needs a new `.zon` file here and a step in
+`rewrite`; the runner needs no change.
