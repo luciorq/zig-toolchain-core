@@ -37,35 +37,55 @@ pub fn getEnv(env: Env, name: []const u8) ?[]const u8 {
     return null;
 }
 
-/// What `rewrite` gives back: the words for zig, or the reason it
-/// refuses them.
+/// What the caller knows about the command that its words do not say:
+/// facts that take reading files, which `rewrite` does not do. A field
+/// the caller leaves at its default is unknown, and no rule guesses it.
+pub const Facts = struct {
+    /// Whether an input object of the link has debug info. null: the
+    /// caller did not look.
+    debug_inputs: ?bool = null,
+};
+
+/// The command for zig: its words, and the environment variables to set
+/// for it, as name and value pairs. A name in `env` gets its new value;
+/// every other variable stays as the caller has it.
+pub const Out = struct {
+    words: []const []const u8,
+    env: Env = &.{},
+};
+
+/// What `rewrite` gives back: the command for zig, or the reason it
+/// refuses the words.
 pub const Result = union(enum) {
-    out: []const []const u8,
+    out: Out,
     /// the error message, for the build's log
     fail: []const u8,
 };
 
 /// The words `in`, given to `tool` for `target` (a zig target triple),
-/// with every shared rule applied. `allocator` is best an arena: the
-/// result is allocated in it and nothing is freed; words that do not
-/// change are `in`'s own.
+/// with every shared rule applied. `env` is the caller's environment, as
+/// zig would see it; `facts` what the caller knows besides. `allocator`
+/// is best an arena: the result is allocated in it and nothing is freed;
+/// words that do not change are `in`'s own.
 pub fn rewrite(
     allocator: Allocator,
     tool: Tool,
     target: []const u8,
     env: Env,
+    facts: Facts,
     in: []const []const u8,
 ) Allocator.Error!Result {
     // no rule reads them yet
     _ = target;
     _ = env;
+    _ = facts;
     var words = in;
     switch (tool) {
         .cc, .cxx => words = try linker_args.rewrite(allocator, words),
         // linker words come without -Wl, and -Xlinker: no rule yet
         .ld => {},
     }
-    return .{ .out = words };
+    return .{ .out = .{ .words = words } };
 }
 
 test "linker words are rewritten for cc and c++, not for the linker" {
@@ -74,12 +94,13 @@ test "linker words are rewritten for cc and c++, not for the linker" {
     const a = arena.allocator();
     const in: []const []const u8 = &.{ "-Wl,-lm", "a.o" };
     for ([_]Tool{ .cc, .cxx }) |t| {
-        const r = try rewrite(a, t, "x86_64-linux-gnu", &.{}, in);
-        try std.testing.expectEqual(@as(usize, 2), r.out.len);
-        try std.testing.expectEqualStrings("-lm", r.out[0]);
+        const r = try rewrite(a, t, "x86_64-linux-gnu", &.{}, .{}, in);
+        try std.testing.expectEqual(@as(usize, 2), r.out.words.len);
+        try std.testing.expectEqualStrings("-lm", r.out.words[0]);
+        try std.testing.expectEqual(@as(usize, 0), r.out.env.len);
     }
-    const r = try rewrite(a, .ld, "x86_64-linux-gnu", &.{}, in);
-    try std.testing.expectEqual(in.ptr, r.out.ptr);
+    const r = try rewrite(a, .ld, "x86_64-linux-gnu", &.{}, .{}, in);
+    try std.testing.expectEqual(in.ptr, r.out.words.ptr);
 }
 
 test getEnv {

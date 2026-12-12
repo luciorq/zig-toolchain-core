@@ -7,8 +7,8 @@
 //! The second argument names the zig that runs the tests: rows for that
 //! zig only (`.zig = .upstream` or `.conda_forge`) run with it, and are
 //! skipped without it. A row's own fields are checked too: ids are
-//! unique over all files, `.rule` agrees with `.in` and `.out`, and only
-//! a `.fail` row has a `.message`. A row for `"any"` target runs for
+//! unique over all files, `.rule` agrees with `.in`, `.out` and
+//! `.env_out`, and only a `.fail` row has a `.message`. A row for `"any"` target runs for
 //! each of `any_targets`. Prints one line per file and every failure;
 //! exits 1 when a row fails or a file does not parse.
 const std = @import("std");
@@ -28,6 +28,8 @@ const Row = struct {
     why: []const u8,
     message: ?[]const u8 = null,
     env: ztc.Env = &.{},
+    facts: ztc.Facts = .{},
+    env_out: ztc.Env = &.{},
     zig: Zig = .any,
 };
 
@@ -132,10 +134,11 @@ fn fieldError(row: Row) ?[]const u8 {
     if (!std.mem.eql(u8, row.target, "any") and std.mem.indexOfScalar(u8, row.target, '-') == null)
         return ".target is neither a triple nor \"any\"";
     if ((row.rule == .fail) != (row.message != null)) return ".message is for .fail rows, and each needs one";
+    const changes = !eqlWords(row.in, row.out) or row.env_out.len != 0;
     return switch (row.rule) {
-        .fail => if (row.out.len != 0) ".fail row with words in .out" else null,
-        .keep => if (!eqlWords(row.in, row.out)) ".keep row whose .out is not its .in" else null,
-        .rewrite, .drop => if (eqlWords(row.in, row.out)) "a .rewrite or .drop row whose .out is its .in" else null,
+        .fail => if (row.out.len != 0 or row.env_out.len != 0) ".fail row with words in .out or .env_out" else null,
+        .keep => if (changes) ".keep row whose .out is not its .in, or with an .env_out" else null,
+        .rewrite, .drop => if (!changes) "a .rewrite or .drop row whose .out is its .in and with no .env_out" else null,
     };
 }
 
@@ -144,19 +147,21 @@ fn fieldError(row: Row) ?[]const u8 {
 fn check(gpa: std.mem.Allocator, file: []const u8, row: Row, target: []const u8) !bool {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
-    const r = try ztc.rewrite(arena_state.allocator(), row.tool, target, row.env, row.in);
+    const r = try ztc.rewrite(arena_state.allocator(), row.tool, target, row.env, row.facts, row.in);
     switch (r) {
         .out => |out| {
-            if (row.rule != .fail and eqlWords(row.out, out)) return true;
+            if (row.rule != .fail and eqlWords(row.out, out.words) and eqlEnv(row.env_out, out.env)) return true;
             std.debug.print("{s}: {s} ({s}): ", .{ file, row.id, target });
             if (row.rule == .fail) {
                 std.debug.print("expected an error with \"{s}\", got:", .{row.message.?});
             } else {
                 std.debug.print("expected:", .{});
                 printWords(row.out);
+                printEnv(row.env_out);
                 std.debug.print("\n  got:     ", .{});
             }
-            printWords(out);
+            printWords(out.words);
+            printEnv(out.env);
             std.debug.print("\n", .{});
             return false;
         },
@@ -174,6 +179,16 @@ fn eqlWords(a: []const []const u8, b: []const []const u8) bool {
     return true;
 }
 
+fn eqlEnv(a: ztc.Env, b: ztc.Env) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| if (!std.mem.eql(u8, x[0], y[0]) or !std.mem.eql(u8, x[1], y[1])) return false;
+    return true;
+}
+
 fn printWords(words: []const []const u8) void {
     for (words) |w| std.debug.print(" [{s}]", .{w});
+}
+
+fn printEnv(env: ztc.Env) void {
+    for (env) |e| std.debug.print(" {s}=[{s}]", .{ e[0], e[1] });
 }

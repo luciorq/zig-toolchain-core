@@ -2,7 +2,8 @@
 
 One table of compiler-wrapper cases that all three repositories run in
 CI (register M-1, M-2). A row says: these words given to this tool, for
-this target, become these words for zig.
+this target, become these words for zig, with these environment
+variables set for it.
 
 ## What a row tests
 
@@ -10,14 +11,20 @@ The table tests the module's own entry point, a pure function applied
 before any project defaults:
 
 ```zig
-rewrite(allocator, tool, target, env, in) -> out   // or error with a message
+rewrite(allocator, tool, target, env, facts, in) -> out { words, env }   // or error with a message
 ```
 
+`facts` is what the caller knows about the command that its words do
+not say, from reading files (for example, whether an input object has
+debug info); `rewrite` itself reads no file. `out.env` holds the
+environment variables to set for zig, as name and value pairs.
+
 Every repository's test runner calls this same function with the row's
-fields and compares the result with `.out`. Project defaults (`-target`,
-`-mcpu=baseline`, project flags) are not part of a row. Until a
-repository has adopted the module, it may compare its own wrapper
-instead, after removing its defaults; that is a stopgap only.
+fields and compares the result's words with `.out` and its environment
+with `.env_out`. Project defaults (`-target`, `-mcpu=baseline`, project
+flags) are not part of a row. Until a repository has adopted the
+module, it may compare its own wrapper instead, after removing its
+defaults; that is a stopgap only.
 
 ## Format
 
@@ -48,7 +55,9 @@ Required fields:
 - `.in`, `.out`: the words before and after the shared rules, in order.
   `.out` is empty for `.fail`.
 - `.rule`: `keep`, `rewrite`, `drop` or `fail`. A `.fail` row also gives
-  `.message`, a substring of the error.
+  `.message`, a substring of the error. A row that sets an environment
+  variable (a non-empty `.env_out`) is a `.rewrite` row, also when its
+  words do not change.
 - `.why`: one line, with the register row, finding or older test id it
   comes from.
 
@@ -56,6 +65,10 @@ Optional fields:
 
 - `.env`: environment the rule reads, as `.{ .{ "NAME", "value" } }`
   (for example `ZIG_LIBCXX` or `R_ZIG_ENV_LIBS`). Default: none set.
+- `.facts`: the facts the caller gives, as `.{ .debug_inputs = false }`.
+  Default: `.{}`, every fact unknown.
+- `.env_out`: the environment variables `rewrite` sets for zig, in its
+  order, as `.{ .{ "NAME", "value" } }`. Default: none.
 - `.zig`: `.any`, `.upstream` or `.conda_forge`, for a rule that holds
   for one zig only. Default: `.any`.
 
@@ -77,6 +90,7 @@ every `*.zon` file, against `rewrite` in `src/rewrite.zig`. A row for
 Rows for one zig run only with `-Dzig=upstream` or `-Dzig=conda_forge`
 and are skipped otherwise. The runner also checks each row's own
 fields: unique ids over all files, a `.keep` row's `.out` equal to its
-`.in`, a `.rewrite` or `.drop` row's not, and a `.message` on `.fail`
-rows only. A new rule group needs a new `.zon` file here and a step in
-`rewrite`; the runner needs no change.
+`.in` and its `.env_out` empty, a `.rewrite` or `.drop` row's not, and
+a `.message` on `.fail` rows only (which have no `.out` or `.env_out`).
+A new rule group needs a new `.zon` file here and a step in `rewrite`;
+the runner needs no change.

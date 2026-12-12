@@ -10,6 +10,8 @@ pub const rewrite = entry.rewrite;
 pub const Tool = entry.Tool;
 pub const Env = entry.Env;
 pub const getEnv = entry.getEnv;
+pub const Facts = entry.Facts;
+pub const Out = entry.Out;
 pub const Result = entry.Result;
 
 /// Rule group M-2: linker options zig cc cannot take.
