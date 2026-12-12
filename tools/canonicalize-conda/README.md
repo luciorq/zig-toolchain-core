@@ -1,0 +1,87 @@
+# canonicalize-conda
+
+Makes a rattler-build `.conda` package byte-for-byte reproducible:
+two builds of the same recipe at the same commit, on any host, give the
+same file (register M-10).
+
+Status: the reference implementation is `canonicalize-conda.py`, from
+flang-pixi (`scripts/canonicalize-conda.py`, branch fix/win-crt-private-cache, the
+commit after 9d390648). Per
+M-10, it gets a Zig port that links libzstd. flang-pixi keeps the
+Python tool until the port passes both tests below.
+
+## What it rewrites
+
+rattler-build 0.81 writes per-build provenance into each package. The
+payload (every file under the package prefix, and `info/paths.json`) is
+left byte for byte. Only the following changes:
+
+| where | what | becomes |
+|---|---|---|
+| every tar member | mtime, uid/gid, uname/gname, pax mtime/atime/ctime | `--epoch`, 0, empty, removed |
+| `info/index.json` | `timestamp` | epoch × 1000; JSON rewritten with `indent=2`, sorted keys, trailing newline |
+| `info/about.json`, `info/recipe/rendered_recipe.yaml` | each `--map OLD=NEW` prefix, in its `/`, `\` and `\\` spellings and as a `file:///` URL | `NEW` (longest `OLD` first) |
+| same two files | `rattler-build_<name>_<9+ digits>` build-dir names | the digits removed |
+| same two files | `host_env_placehold_placehold...` padding | `host_env_placehold` |
+| rendered recipe | `library_to_package:` block (a hash map, random order) | its lines sorted |
+| rendered recipe | each `resolved:` list (solver order varies) | items sorted by their `fn:` |
+| rendered recipe | each record in a `resolved:` list (copied from the channel's current repodata, which conda-forge patches after publication) | only name, version, build, build_number, subdir, fn, channel, sha256, md5, size; identity fields only, so a different solver pick still differs |
+| rendered recipe | `- __unix/__linux/__glibc/__archspec/__osx/__win/__cuda=<version>` | the name only |
+| rendered recipe | `- __cuda` and `- __cuda_arch` lines | removed (the build host's GPU) |
+| rendered recipe | `timestamp: <ISO-8601>` | the epoch as `%Y-%m-%dT%H:%M:%SZ` |
+| rendered recipe | `indexed_timestamp: <digits>` | epoch × 1000 |
+| outer zip | entry dates, attributes | 1980-01-01 00:00:00, `create_system` 3, mode 0100644, stored, zip64 entries |
+| each `.tar.zst` | the zstd stream | level 19, checksum on, `nb_workers` 4 |
+
+`url` is dropped because it is channel + subdir + fn and depends on the
+mirror; `channel` is normalized by the caller's `--map`. Items of a
+`resolved:` list that are not records (no `fn:`) stay as they are.
+Agreed by flang-pixi, r-zig-pixi and libs-zig-pixi, 2026-12-12
+(register M-10). Open limit: a repodata patch to `depends` can change
+the solver's pick; only a repodata snapshot guards against that.
+
+The member order of every tar and of the zip stays as rattler-build
+wrote it.
+
+zstd mode: the bytes depend on `nb_workers` = 0 versus >= 1 (different
+framing). They do not depend on the worker count once it is >= 1, and
+libzstd 1.5.7 and 1.6.0 give the same bytes (flang-pixi, 2026-12-11,
+2 MB and 96 MB inputs; register ZT-119). The reference uses 4 workers,
+so a port must use multi-threaded mode to reproduce the vectors. The
+shared mode is decided with the Zig port.
+
+## Use
+
+```sh
+python canonicalize-conda.py --epoch SECONDS --map OLD=NEW [--map ...] PKG.conda...
+```
+
+Packages are rewritten in place. The caller passes the output dir, the
+local channel dir and the build dir as maps. flang-pixi uses
+`--epoch 1796688000` (its release's `source_date_epoch`). Each stage is
+canonicalized before the next stage reads it, so dependency
+sha256/md5/size values in later rendered recipes match. Run with Python
+>= 3.14 (`compression.zstd`) from a locked environment, so the libzstd
+version is pinned too.
+
+## Tests for a port
+
+1. **Fixture** (`fixture/`): `in.conda` is a small package that is not
+   canonical yet, made by `make-fixture.py`. It exercises every row of
+   the table above (including records with repodata fields and a record
+   whose first field is dropped) and has a text and a binary payload file.
+
+   ```sh
+   cp fixture/in.conda out.conda
+   <tool> --epoch 1796688000 --map /home/runner/work/x/o=/o \
+     --map /home/runner/work/x/channel=/channel out.conda
+   sha256sum -c fixture/expected.sha256
+   ```
+
+2. **Idempotence on real packages** (`flang-vectors.tsv`): canonical
+   packages come back byte-identical, so the port re-canonicalizes
+   flang-pixi's packages with `--epoch 1796688000` and no maps, and each
+   sha256 must stay as listed. The packages come from flang-pixi's CI
+   run artifacts for the listed commit (too large to check in). The
+   reference passes the fixture test (2026-12-12); the flang vectors are
+   added after flang-pixi's cross-host check of the new rule.
