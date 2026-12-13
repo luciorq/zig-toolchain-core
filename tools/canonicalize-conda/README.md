@@ -104,9 +104,8 @@ status 1 or 2, the package left as it was) rather than give other bytes:
 - index.json that is not UTF-8 JSON, nested more than 10000 deep, or
   with an integer of more than 4300 digits (Python's int limit);
 - on the command line: an `--epoch` that is not digits or is past
-  9999-12-31 (253402300799), an `--map` whose OLD is only `/` and `\`
-  (the reference would put NEW between every character), the `--`
-  separator and abbreviated options.
+  9999-12-31 (253402300799), the `--` separator and abbreviated
+  options.
 
 It also reads every tar.zst entry to its end, so a corrupt tail or a
 bad CRC is an error (the reference stops reading at the tar's end
