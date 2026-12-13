@@ -208,9 +208,9 @@ def main():
     maps = []
     for m in a.map:
         old, _, new = m.partition("=")
-        if not old or not _:
-            sys.exit(f"bad --map {m!r}")
         old = old.rstrip("/\\")
+        if not old or not _:  # an empty OLD would match between every character
+            sys.exit(f"bad --map {m!r}")
         # Windows paths appear as C:\\x, C:/x and (in YAML) C:\\\\x
         forms = {old, old.replace("\\", "/"), old.replace("\\", "\\\\")}
         for f in forms:
