@@ -17,6 +17,7 @@ The zig version is 0.17.1.
 | `src/root.zig` | root of the shared Zig code; the wrapper core lands here (M-1) |
 | `src/rewrite.zig` | `rewrite(allocator, tool, target, env, facts, in)`, the entry point the test table tests; one step per rule group |
 | `src/linker_args.zig` | rule group M-2: linker options zig cc cannot take, out of `-Wl,` and `-Xlinker` |
+| `src/lib_words.zig` | rule group M-5: the two-word `-l <name>` as `-l<name>`, and on Windows `-lsynchronization` as `-lapi-ms-win-core-synch-l1-2-0` |
 | `src/link_rules.zig` | rule groups M-6 and D-10: `-Wl,--strip-debug` on linux and macOS links, `/OPT:NOICF` in `_LINK_` and `-Wl,-Brepro` on Windows image links |
 | `src/debug_info.zig` | whether a link's input objects have debug info, for `Facts.debug_inputs` |
 | `tests/table/` | the shared wrapper test table, its format and its runner (`runner.zig`) |
