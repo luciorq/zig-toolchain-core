@@ -22,11 +22,14 @@ The zig version is 0.17.1.
 | `tests/table/` | the shared wrapper test table, its format and its runner (`runner.zig`) |
 | `tests/shim/` | setjmp/longjmp across two objects, linked with the shim |
 | `tools/tree-hash.zig` | one sha256 for a directory tree, to check a vendored copy |
+| `tools/canonicalize-conda/` | makes a rattler-build `.conda` byte-for-byte reproducible (register M-10): the Python reference, its Zig port, the fixture and vectors |
 
 ```sh
 zig build        # zig-out/lib/x86_64-windows-gnu/setjmp-shim.o
 zig build test   # unit tests, the test table; zig-out/bin/setjmp-shim-test.exe
 zig build test -Dzig=upstream   # also the table rows for that zig (or conda_forge)
+zig build test -Dzig-libs=<env>/zig-libs/<triple>   # also canonicalize-conda's
+                 # fixture test, and zig-out/bin/canonicalize-conda (libzstd from zig-zstd)
 ```
 
 `setjmp-shim-test.exe` prints `lib_run=7` and `ok` on Windows.

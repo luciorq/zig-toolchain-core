@@ -6,9 +6,9 @@ same file (register M-10).
 
 Status: the reference implementation is `canonicalize-conda.py`, from
 flang-pixi (`scripts/canonicalize-conda.py`, branch fix/win-crt-private-cache, the
-commit after 9d390648). Per
-M-10, it gets a Zig port that links libzstd. flang-pixi keeps the
-Python tool until the port passes both tests below.
+commit after 9d390648). Its Zig port (`main.zig` and the files beside
+it, below) passes both tests below. flang-pixi keeps the Python tool
+until it switches.
 
 ## What it rewrites
 
@@ -63,6 +63,58 @@ canonicalized before the next stage reads it, so dependency
 sha256/md5/size values in later rendered recipes match. Run with Python
 >= 3.14 (`compression.zstd`) from a locked environment, so the libzstd
 version is pinned too.
+
+## The Zig port
+
+```sh
+zig build install -Dzig-libs=<env>/zig-libs/<triple>   # zig-out/bin/canonicalize-conda
+canonicalize-conda --epoch SECONDS [--map OLD=NEW ...] PKG.conda...
+canonicalize-conda --version     # also prints the libzstd version
+```
+
+The command line, the output and the in-place rewrite are the
+reference's. It links libzstd from zig-zstd (libs-zig-pixi's static,
+multithreaded libzstd 1.5.7, on universe for every subdir; `<env>` is
+an environment with zig-zstd installed, `Library/zig-libs/<triple>` on
+Windows). A libzstd without multithread support is refused, since its
+single-threaded framing gives other bytes. libzstd 1.5.7 reproduces
+the fixture and the vectors, which the reference made with 1.6.0.
+
+| file | the reference's |
+|---|---|
+| `main.zig` | `main`, `canonicalize`, `canon_tar` |
+| `text.zig` | `rewrite_text` for about.json and the rendered recipe, `sort_unordered_maps`, `sort_resolved_lists`, `reduce_record`, the `--map` spellings |
+| `pyjson.zig` | `json.loads` and `json.dumps(indent=2, sort_keys=True)` for index.json |
+| `tar.zig` | Python 3.14 tarfile: stream reading, PAX_FORMAT writing |
+| `zip.zig` | Python 3.14 zipfile: reading, and writing stored ZIP64 entries |
+| `zstd.zig` | compression.zstd's stream use: level 19, checksum, 4 workers |
+
+`zig build test` runs the unit tests of `text.zig`, `pyjson.zig` and
+`tar.zig`; with `-Dzig-libs` it also runs test 1 (`fixture_test.zig`).
+
+Where the port differs from the reference, it refuses the input (exit
+status 1 or 2, the package left as it was) rather than give other bytes:
+- zips that rattler-build does not write: compressed, encrypted or
+  overlapping entries, a stored entry whose two sizes differ, a
+  non-ASCII name without the UTF-8 flag, a name with NUL or `\`, an
+  Info-ZIP Unicode Path extra field, and malformed end or ZIP64 records
+  that Python happens to read;
+- a GNU sparse tar member, a pax keyword that is not UTF-8, a device
+  number too large for its field (Python fails on the last two too);
+- index.json that is not UTF-8 JSON, nested more than 10000 deep, or
+  with an integer of more than 4300 digits (Python's int limit);
+- on the command line: an `--epoch` that is not digits or is past
+  9999-12-31 (253402300799), the `--` separator and abbreviated
+  options.
+
+It also reads every tar.zst entry to its end, so a corrupt tail or a
+bad CRC is an error (the reference stops reading at the tar's end
+marker). Two inputs give other bytes: in the text rules and in pax
+number fields, digits are ASCII 0-9, but Python's int() and `\d` also
+take other Unicode digits (rattler-build writes ASCII); and when two
+`--map` spellings have the same length and one's NEW contains the
+other's OLD, the reference's own order varies per run (a hash-ordered
+set), while the port's is fixed.
 
 ## Tests for a port
 
