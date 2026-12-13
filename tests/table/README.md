@@ -92,6 +92,8 @@ Optional fields:
     rule (Windows) of `src/link_rules.zig` (`link.zon`).
   - `D10-001` to `D10-099`: the -Brepro rule (Windows) of
     `src/link_rules.zig` (`link.zon`).
+  - `M2-101` to `M2-199`: the --exclude-libs rule of
+    `src/linker_args.zig`, from flang-pixi's build.sh (`exclude-libs.zon`).
 
 ## Running
 
