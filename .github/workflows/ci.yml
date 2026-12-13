@@ -79,16 +79,21 @@ jobs:
           if-no-files-found: error
 
   # canonicalize-conda's unit and fixture tests on macOS and Windows
-  # (linux: the build job, with both zigs); the fixture also checks the
-  # in-place rename on each OS
+  # (linux: the build job, with both zigs), with upstream zig (conda-forge's
+  # win-64 zig is a zig.bat that pixi exec cannot start); the fixture also
+  # checks the in-place rename on each OS
   canonicalize:
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
+            zig: zig-aarch64-macos-0.17.1.tar.xz
+            sha256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
             zig-libs: zig-libs/aarch64-macos
           - os: windows-latest
+            zig: zig-x86_64-windows-0.17.1.zip
+            sha256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
             zig-libs: Library/zig-libs/x86_64-windows-gnu
     runs-on: ${{ matrix.os }}
     steps:
@@ -97,11 +102,32 @@ jobs:
         with:
           pixi-version: v0.84.2
           run-install: false
+      - name: Upstream zig (ziglang.org archive, sha256 pinned)
+        shell: bash
+        env:
+          ZIG_ARCHIVE: ${{ matrix.zig }}
+          ZIG_SHA256: ${{ matrix.sha256 }}
+        run: |
+          t=$RUNNER_TEMP
+          if command -v cygpath >/dev/null; then t=$(cygpath -u "$t"); fi
+          f=$t/$ZIG_ARCHIVE
+          curl -fsSL --retry 3 -o "$f" "https://ziglang.org/download/0.17.1/$ZIG_ARCHIVE"
+          got=$( (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") | cut -d' ' -f1)
+          [ "$got" = "$ZIG_SHA256" ] || { echo "sha256 $got, want $ZIG_SHA256"; exit 1; }
+          case "$f" in
+            *.zip) unzip -q "$f" -d "$t" || 7z x -y -o"$t" "$f" > /dev/null ;;
+            *) tar -xJf "$f" -C "$t" ;;
+          esac
+          d=${ZIG_ARCHIVE%.zip}
+          echo "ZIG_U=$t/${d%.tar.xz}" >> "$GITHUB_ENV"
       - name: zig build test with zig-zstd
         shell: bash
+        env:
+          ZIG_LIBS_REL: ${{ matrix.zig-libs }}
         run: |
           p=$(pixi exec -c https://prefix.dev/universe -c conda-forge --spec 'zig-zstd==1.5.7' -- sh -c 'echo "$CONDA_PREFIX"')
-          pixi exec --spec 'zig==0.17.1' -- zig build test install -Dzig-libs="$p/${{ matrix.zig-libs }}" --summary all
+          "$ZIG_U/zig" version
+          "$ZIG_U/zig" build test install -Dzig-libs="$p/$ZIG_LIBS_REL" --summary all
           ./zig-out/bin/canonicalize-conda --version
 
   run-windows:
