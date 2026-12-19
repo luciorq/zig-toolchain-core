@@ -24,6 +24,7 @@ The zig version is 0.17.1.
 | `src/link_rules.zig` | rule groups M-6 and D-10: `-Wl,--strip-debug` on linux and macOS links, `/OPT:NOICF` in `_LINK_` and `-Wl,-Brepro` on Windows image links |
 | `src/debug_info.zig` | whether a link's input objects have debug info, for `Facts.debug_inputs` |
 | `src/query_words.zig` | rule group M-21: the target of a query. A command with no input that only asks the compiler something (`-dumpversion`, `-dumpmachine`, `-v`, `-###`, `-print-*`) gets the linux target without its glibc version, which clang rejects there; a wrapper calls `query_words.target` on the target it gives zig (not a step of `rewrite`: the floor is each repository's) |
+| `src/rust_words.zig` | rule group M-22: rustc's, cargo's and cc-rs's words. `classify` and `matches` read cc-rs's `--target=<LLVM triple>` and macOS' `-arch` (`platformWords`, `without`; what to drop or refuse is the wrapper's policy); `linkWords` rustc's link words zig cannot take (`-Wl,-O<n>`, the cortex-a53 word, the windows-gnu and gnullvm words); `libcxxWords` `-lstdc++` as zig's `-lc++`; `progName` the answer to `--print-prog-name=`; `responsePath` and `responseWords` rustc's response file. Not a step of `rewrite`: a wrapper calls it first |
 | `src/address_space.zig` | ASLR off (personality `ADDR_NO_RANDOMIZE`, linux hosts) before the wrapper execs zig, when SOURCE_DATE_EPOCH is set: zig 0.17.1's register choice depends on addresses for some inputs (libs-zig-pixi S8-F59) |
 | `tests/table/` | the shared wrapper test table, its format and its runner (`runner.zig`) |
 | `tests/shim/` | setjmp/longjmp across two objects, linked with the shim |
@@ -84,7 +85,11 @@ there; for anything else it is the floored triple. `rewrite` is
 unchanged. Changes in v0.5.1: the strip rule (M-6) adds no
 `-Wl,--strip-debug` to a query (`query_words.isQuery`); clang counts
 that word as an input, so `-v` ran a link and `-###` printed one. No
-API change.
+API change. Changes in v0.6.0: `ztc.rust_words` is new (rule group M-22),
+for a wrapper that is cargo's linker and cc-rs's compiler; it is no
+step of `rewrite`, which is unchanged. The table rows gain an optional
+`.entry` field (tests/table/README.md), so a repository's copy of the
+runner must come with this version.
 
 ## Emscripten targets
 
