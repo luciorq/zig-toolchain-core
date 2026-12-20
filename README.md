@@ -14,6 +14,7 @@ The zig version is 0.17.1.
 | path | what |
 |---|---|
 | `src/shim/setjmp.zig` | x86_64-windows-gnu link shim: objects from upstream zig and from conda-forge zig link together (register M-3) |
+| `src/shim/dso_fini.zig` | linux-gnu shared-library finalization object: crtbeginS.o's `__dso_handle` and `.fini_array` call of `__cxa_finalize`, which zig's shared links lack; without it a library's C++ static destructors run at exit after `dlclose` unmapped them, and the process crashes |
 | `src/root.zig` | root of the shared Zig code; the wrapper core lands here (M-1) |
 | `src/rewrite.zig` | `rewrite(allocator, tool, target, env, facts, in)`, the entry point the test table tests; one step per rule group |
 | `src/targets.zig` | the targets the repositories build for, one record per conda subdir: OS, CPU, zig triple, zig-libs directory, flang triple; the Emscripten version the table's rows passed with. No dependency on `rewrite`: root.zig and build.zig both export it |
@@ -28,12 +29,15 @@ The zig version is 0.17.1.
 | `src/address_space.zig` | ASLR off (personality `ADDR_NO_RANDOMIZE`, linux hosts) before the wrapper execs zig, when SOURCE_DATE_EPOCH is set: zig 0.17.1's register choice depends on addresses for some inputs (libs-zig-pixi S8-F59) |
 | `tests/table/` | the shared wrapper test table, its format and its runner (`runner.zig`) |
 | `tests/shim/` | setjmp/longjmp across two objects, linked with the shim |
+| `tests/dso_fini/` | a C++ shared library's static destructor at `dlclose`, with and without the dso_fini object (`zig build test` on linux-gnu hosts) |
 | `tools/tree-hash.zig` | one sha256 for a directory tree, to check a vendored copy |
 | `tools/canonicalize-conda/` | makes a rattler-build `.conda` byte-for-byte reproducible (register M-10): the Python reference, its Zig port, the fixture and vectors |
 
 ```sh
-zig build        # zig-out/lib/x86_64-windows-gnu/setjmp-shim.o
-zig build test   # unit tests, the test table; zig-out/bin/setjmp-shim-test.exe
+zig build        # zig-out/lib/x86_64-windows-gnu/setjmp-shim.o,
+                 # zig-out/lib/{x86_64,aarch64}-linux-gnu/dso_fini.o
+zig build test   # unit tests, the test table, the dso_fini test (linux-gnu
+                 # hosts); zig-out/bin/setjmp-shim-test.exe
 zig build test -Dzig=upstream   # also the table rows for that zig (or conda_forge)
 zig build test -Dzig-libs=<env>/zig-libs/<triple>   # also canonicalize-conda's
                  # fixture test, and zig-out/bin/canonicalize-conda (libzstd from zig-zstd)
@@ -91,6 +95,10 @@ build that writes a Rust static library's pkg-config file
 (`nativeStaticLibs`); it is no step of `rewrite`, which is unchanged.
 The table rows gain an optional `.entry` field (tests/table/README.md),
 so a repository's copy of the runner must come with this version.
+`src/shim/dso_fini.zig` is new: the finalization object a wrapper
+links first into every linux-gnu shared link (see "The dso_fini
+object"); r-zig-pixi's copy moved here, so each repository builds it
+from its vendored core.
 
 ## Emscripten targets
 
@@ -131,6 +139,33 @@ is undefined. aarch64 needs nothing.
 
 Tested: objects from either zig, linked by either zig (8 combinations),
 run on Windows Server 2025.
+
+## The dso_fini object
+
+zig links linux-gnu shared libraries for a named target (its own
+glibc, what a wrapper passes; not the native target, which takes the
+host's libc and crtbeginS.o) without gcc's crtbeginS.o, so a
+library has no `.fini_array` entry that calls `__cxa_finalize`, and
+lld's `__dso_handle` is the image base. Handlers the library registers
+with `__cxa_atexit` (C++ static destructors) or `atexit` stay
+registered after `dlclose`, and glibc calls them at exit, after the
+library's code is unmapped: the process crashes (SIGSEGV). Seen with R
+packages unloaded before R quits, and with a zig-built `libtbb.so`.
+
+`src/shim/dso_fini.zig` is crtbeginS.o's part: a weak, hidden
+`__dso_handle` and a `.fini_array` entry that calls glibc's weak
+`__cxa_finalize` with it, so the handlers run when the library is
+unloaded. Compile it for the target, position independent,
+ReleaseSmall and stripped (`zig build` installs one per linux arch), and
+link it as the first input of every linux-gnu shared link (`-shared`),
+where gcc puts crtbeginS.o. Leave it out with `-nostartfiles` or
+`-nostdlib`, and for executables, static archives, macOS and Windows.
+A crtbeginS.o that a link names itself still wins: `__dso_handle` is
+weak here.
+
+Tested by `zig build test` on linux-gnu hosts (`tests/dso_fini/`): a
+C++ static destructor in a zig-linked shared library runs at `dlclose`
+with the object, and does not without it.
 
 ## Vendoring
 
