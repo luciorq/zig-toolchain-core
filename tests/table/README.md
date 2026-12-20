@@ -86,7 +86,9 @@ Optional fields:
   every platform word removed) or `.rust_match` (`platformWords`,
   `matches`, `archOf` and `without`: the target words whose triple
   matches the row's target's OS and arch, and the -arch words of its
-  arch, removed; every other word kept). These rows test core's
+  arch, removed; every other word kept) or `.rust_native`
+  (`nativeStaticLibs`: rustc's `--print native-static-libs` note as
+  the words of a zig link's pkg-config Libs line). These rows test core's
   functions only, never a wrapper's policy: what a wrapper does with a
   word that names another platform (stop, accept, ...) is tested in
   that wrapper's repository. Such a row has `.tool = .cc`, is no
@@ -125,7 +127,8 @@ Optional fields:
   - `M21-001` to `M21-099`: the target of a query of
     `src/query_words.zig` (`query-words.zon`); the words never change.
   - `M22-001` to `M22-099`: rustc's link words, `M22-101` to `M22-199`:
-    the C++ runtime, `M22-201` to `M22-299`: target and -arch words, of
+    the C++ runtime, `M22-201` to `M22-299`: target and -arch words,
+    `M22-301` to `M22-399`: rustc's native-static-libs note, of
     `src/rust_words.zig` (`rust-words.zon`).
 
 ## Running

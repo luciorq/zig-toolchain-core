@@ -88,6 +88,26 @@
 //! -lstdc++exp are dropped (libc++ has std::filesystem) and so is
 //! -static-libstdc++ (zig's libc++ is static).
 //!
+//! rustc's native-static-libs (`nativeStaticLibs`): a crate built as a
+//! staticlib prints, with `--print native-static-libs`, the libraries a
+//! link of it needs; a pkg-config Libs line of the library carries them.
+//! zig takes three kinds of them another way (libs-zig-pixi, gifski
+//! 1.32.0's staticlib built and linked on the six platforms, rustc
+//! 1.100.1):
+//!   - the unwinder names linkWords knows (-lgcc_s on linux, -lgcc_eh,
+//!     -l:libunwind.a) are one -lunwind, zig's libunwind, at the end. A
+//!     Windows note (gnullvm's) names no unwinder, yet the library needs
+//!     _Unwind_* and _GCC_specific_handler, so a Windows target always
+//!     gets the -lunwind;
+//!   - -lc and -lSystem are dropped: zig adds its libc on every link,
+//!     and macOS' libSystem is that libc;
+//!   - -lsynchronization is lib_words' API set name (M-5).
+//! Every other word stays, in order. linux:
+//! `-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc` is
+//! `-lutil -lrt -lpthread -lm -ldl -lunwind`; macOS: `-lSystem -lc -lm`
+//! is `-lm`; Windows: `-lkernel32 ... -ldbghelp -lsynchronization` is
+//! `-lkernel32 ... -ldbghelp -lapi-ms-win-core-synch-l1-2-0 -lunwind`.
+//!
 //! `--print-prog-name=<tool>`: Go asks so for the archiver of a
 //! -buildmode=c-archive build, libtool's configure for ld. clang would
 //! print a path it finds (conda-forge's zig finds the build env's
@@ -424,6 +444,38 @@ pub fn libcxxWords(a: Allocator, args: Args) Allocator.Error!Args {
         if (two) i += 1;
     }
     return if (changed) out.items else args;
+}
+
+// --- rustc's native-static-libs ----------------------------------------
+
+/// What rustc's `--print native-static-libs` note names that a zig link
+/// of the static library takes another way, and is dropped: zig adds its
+/// libc on every link, and macOS' libSystem is that libc.
+const native_dropped = std.StaticStringMap(void).initComptime(.{ .{"-lc"}, .{"-lSystem"} });
+
+/// The words a zig link of a Rust static library needs, for a pkg-config
+/// Libs line, from `words`, rustc's `--print native-static-libs` note,
+/// for `target` (a zig triple): the unwinder names (`unwinders`, as
+/// linkWords knows them) as one -lunwind at the end, also on a Windows
+/// target that names none; -lc and -lSystem dropped; -lsynchronization
+/// lib_words' Windows name (M-5, `lib_words.rewrite`); every other word
+/// kept in order. `words` itself when no word changes.
+pub fn nativeStaticLibs(a: Allocator, target: []const u8, words: Args) Allocator.Error!Args {
+    var out: std.ArrayList([]const u8) = .empty;
+    var unwind = link_rules.osOf(target) == .windows;
+    for (words) |x| {
+        if (native_dropped.has(x)) continue;
+        if (unwinders.has(x)) {
+            unwind = true;
+            continue;
+        }
+        try out.append(a, x);
+    }
+    if (unwind) try out.append(a, "-lunwind");
+    const same = out.items.len == words.len and for (out.items, words) |o, w| {
+        if (!mem.eql(u8, o, w)) break false;
+    } else true;
+    return lib_words.rewrite(a, target, if (same) words else out.items);
 }
 
 // --- --print-prog-name -------------------------------------------------
@@ -813,6 +865,40 @@ test "libcxxWords: the C++ runtime is zig's libc++, once" {
         &.{ "-print-file-name=libstdc++.so", "-lstdc++" },
         &.{ "-o", "m", "m.o", "-Xlinker", "-lstdc++" },
     }) |same| try testing.expectEqual(same.ptr, (try libcxxWords(a, same)).ptr);
+}
+
+test "nativeStaticLibs: gifski 1.32.0's notes (rustc 1.100.1) as zig's Libs words, six platforms" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "x86_64-linux-gnu", "aarch64-linux-gnu" }) |t| {
+        try expectArgs(
+            &.{ "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lunwind" },
+            try nativeStaticLibs(a, t, &.{ "-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl", "-lc" }),
+        );
+        // every unwinder name, once, at the end
+        try expectArgs(&.{ "-lm", "-lunwind" }, try nativeStaticLibs(a, t, &.{ "-lgcc_eh", "-l:libunwind.a", "-lm", "-lunwind", "-lgcc_s" }));
+        // no unwinder named: none added; -lsynchronization stays
+        const plain: Args = &.{ "-lm", "-lsynchronization" };
+        try testing.expectEqual(plain.ptr, (try nativeStaticLibs(a, t, plain)).ptr);
+    }
+    for ([_][]const u8{ "x86_64-macos-none", "aarch64-macos-none" }) |t| {
+        try expectArgs(&.{"-lm"}, try nativeStaticLibs(a, t, &.{ "-lSystem", "-lc", "-lm" }));
+        const fw: Args = &.{ "-framework", "Security", "-liconv" };
+        try testing.expectEqual(fw.ptr, (try nativeStaticLibs(a, t, fw)).ptr);
+    }
+    for ([_][]const u8{ "x86_64-windows-gnu", "aarch64-windows-gnu" }) |t| {
+        // gnullvm's note names no unwinder; the link needs _Unwind_* and
+        // _GCC_specific_handler
+        try expectArgs(
+            &.{ "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-lapi-ms-win-core-synch-l1-2-0", "-lunwind" },
+            try nativeStaticLibs(a, t, &.{ "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ldbghelp", "-lsynchronization" }),
+        );
+        try expectArgs(&.{ "-lws2_32", "-lunwind" }, try nativeStaticLibs(a, t, &.{ "-lgcc_eh", "-lws2_32" }));
+        const done: Args = &.{ "-lws2_32", "-lunwind" };
+        try testing.expectEqual(done.ptr, (try nativeStaticLibs(a, t, done)).ptr);
+        try expectArgs(&.{"-lunwind"}, try nativeStaticLibs(a, t, &.{}));
+    }
 }
 
 test "progName: the wrapper's answers; ld the bare name; the first question decides" {
