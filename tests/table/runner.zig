@@ -36,6 +36,9 @@ const Entry = enum {
     /// `rust_words.platformWords`, `matches`, `archOf` and `without`: the
     /// platform words that name the row's target removed (`rustMatch`)
     rust_match,
+    /// `rust_words.nativeStaticLibs`: rustc's native-static-libs note as
+    /// a zig link's Libs words
+    rust_native,
 };
 
 /// One row (README.md, "Format").
@@ -235,6 +238,7 @@ fn checkRust(a: std.mem.Allocator, file: []const u8, row: Row, target: []const u
         .rewrite => unreachable,
         .rust_link => try rw.linkWords(a, target, row.in),
         .rust_cxx => try rw.libcxxWords(a, row.in),
+        .rust_native => try rw.nativeStaticLibs(a, target, row.in),
         .rust_platform => try rw.without(a, row.in, try rw.platformWords(a, row.in)),
         .rust_match => try rustMatch(a, target, row.in) orelse {
             std.debug.print("{s}: {s} ({s}): no zig CPU arch in the target\n", .{ file, row.id, target });
