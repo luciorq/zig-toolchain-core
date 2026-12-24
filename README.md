@@ -94,7 +94,10 @@ for a wrapper that is cargo's linker and cc-rs's compiler, and for a
 build that writes a Rust static library's pkg-config file
 (`nativeStaticLibs`); it is no step of `rewrite`, which is unchanged.
 The table rows gain an optional `.entry` field (tests/table/README.md),
-so a repository's copy of the runner must come with this version.
+so a repository's copy of the runner must come with this version. Changes in v0.6.1: build.zig.zon's
+`.version` names the release (it said 0.0.0 through v0.6.0), so a
+package manager or `zig build --fork` sees which core it has. No code
+or API change.
 `src/shim/dso_fini.zig` is new: the finalization object a wrapper
 links first into every linux-gnu shared link (see "The dso_fini
 object"); r-zig-pixi's copy moved here, so each repository builds it
