@@ -1,7 +1,7 @@
 # The shared test table
 
 One table of compiler-wrapper cases that all three repositories run in
-CI (register M-1, M-2, M-5, M-6, D-10, D-23, M-21, M-22). A row says: these words given to this tool, for
+CI (register M-1, M-2, M-5, M-6, D-10, D-23, M-21, M-22, M-23). A row says: these words given to this tool, for
 this target, become these words for zig, with these environment
 variables set for it.
 
