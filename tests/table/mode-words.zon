@@ -27,11 +27,11 @@
     .{
         .id = "D23-003",
         .tool = .cxx,
-        .target = "any",
+        .target = "x86_64-linux-gnu",
         .in = .{ "-E", "-c", "a.cpp", "-o", "a.i" },
         .out = .{ "-E", "a.cpp", "-o", "a.i" },
         .rule = .drop,
-        .why = "zig c++, with -o: the preprocessed text goes to a.i, not an object (D-23)",
+        .why = "zig c++, with -o: the preprocessed text goes to a.i, not an object (D-23); on macOS M-23 adds -fno-cxx-modules too (M23-012)",
     },
     .{
         .id = "D23-004",

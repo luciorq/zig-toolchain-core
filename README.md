@@ -23,6 +23,7 @@ The zig version is 0.17.1.
 | `src/linker_args.zig` | rule group M-2: linker options zig cc cannot take, out of `-Wl,` and `-Xlinker` |
 | `src/lib_words.zig` | rule group M-5: the two-word `-l <name>` as `-l<name>`, and on Windows `-lsynchronization` as `-lapi-ms-win-core-synch-l1-2-0` |
 | `src/link_rules.zig` | rule groups M-6 and D-10: `-Wl,--strip-debug` on linux and macOS links, `/OPT:NOICF` in `_LINK_` and `-Wl,-Brepro` on Windows image links |
+| `src/cxx_modules.zig` | rule group M-23: `-fno-cxx-modules` in C++ compiles for macOS targets. Apple's SDK 27 math.h includes <float.h> for INFINITY and NAN alone when `__has_feature(modules)` (C++20 and later), and libc++'s float.h guard then keeps every later <float.h> empty: no DBL_MAX or FLT_MAX |
 | `src/debug_info.zig` | whether a link's input objects have debug info, for `Facts.debug_inputs` |
 | `src/query_words.zig` | rule group M-21: the target of a query. A command with no input that only asks the compiler something (`-dumpversion`, `-dumpmachine`, `-v`, `-###`, `-print-*`) gets the linux target without its glibc version, which clang rejects there; a wrapper calls `query_words.target` on the target it gives zig (not a step of `rewrite`: the floor is each repository's) |
 | `src/rust_words.zig` | rule group M-22: rustc's, cargo's and cc-rs's words. `classify` and `matches` read cc-rs's `--target=<LLVM triple>` and macOS' `-arch` (`platformWords`, `without`; what to drop or refuse is the wrapper's policy); `linkWords` rustc's link words zig cannot take (`-Wl,-O<n>`, the cortex-a53 word, the windows-gnu and gnullvm words); `libcxxWords` `-lstdc++` as zig's `-lc++`; `nativeStaticLibs` rustc's `--print native-static-libs` note as the words of a zig link's pkg-config Libs line (one `-lunwind` at the end, no `-lc`/`-lSystem`, M-5's `-lsynchronization`); `progName` the answer to `--print-prog-name=`; `responsePath` and `responseWords` rustc's response file. Not a step of `rewrite`: a wrapper calls it first |
@@ -97,7 +98,13 @@ The table rows gain an optional `.entry` field (tests/table/README.md),
 so a repository's copy of the runner must come with this version. Changes in v0.6.1: build.zig.zon's
 `.version` names the release (it said 0.0.0 through v0.6.0), so a
 package manager or `zig build --fork` sees which core it has. No code
-or API change.
+or API change. Changes in v0.7.0: rule group M-23 (`ztc.cxx_modules`)
+is a step of `rewrite`: on macOS targets a C++ compile gets
+`-fno-cxx-modules` at the end of its words, unless the caller names
+-fcxx-modules, -fno-cxx-modules, -fmodules or -fno-modules. With Apple's
+SDK 27 C++20 code that includes <math.h> before <float.h> or <cfloat>
+did not compile (DBL_MAX undeclared); SDKs up to 26.5 are not affected.
+The table gains tests/table/cxx-modules.zon. No API change.
 `src/shim/dso_fini.zig` is new: the finalization object a wrapper
 links first into every linux-gnu shared link (see "The dso_fini
 object"); r-zig-pixi's copy moved here, so each repository builds it

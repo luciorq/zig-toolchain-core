@@ -35,6 +35,9 @@ pub const lib_words = @import("lib_words.zig");
 /// Rule groups M-6 and D-10: strip, NOICF and -Brepro on links.
 pub const link_rules = @import("link_rules.zig");
 
+/// Rule group M-23: -fno-cxx-modules in C++ compiles for macOS targets.
+pub const cxx_modules = @import("cxx_modules.zig");
+
 /// Whether a link's input objects have debug info, for
 /// `Facts.debug_inputs`.
 pub const debug_info = @import("debug_info.zig");

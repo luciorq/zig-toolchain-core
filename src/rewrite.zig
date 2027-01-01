@@ -17,7 +17,10 @@
 //!    upstream zig has no import library for (-lsynchronization) under
 //!    the name it has one under. For `cc` and `cxx`. After linker_args,
 //!    whose -Wl, and -Xlinker -l items it sees as driver -l words.
-//! 4. link_rules.zig (M-6, D-10): on linux and macOS links,
+//! 4. cxx_modules.zig (M-23): on macOS targets, a C++ compile gets
+//!    -fno-cxx-modules (Apple's SDK 27 math.h and libc++'s float.h). For
+//!    `cxx`, and `cc` with C++ inputs. After lib_words.
+//! 5. link_rules.zig (M-6, D-10): on linux and macOS links,
 //!    -Wl,--strip-debug when nothing asks for debug info (it reads
 //!    `facts.debug_inputs`); on Windows image links, /OPT:NOICF in
 //!    _LINK_ (the one variable a rule sets so far; it reads the caller's
@@ -33,7 +36,8 @@
 //! why).
 //!
 //! On an Emscripten target (emscripten.zig, rule group E-1) a compile
-//! takes the four groups above, then emcc's code generation in front of
+//! takes mode_words, linker_args, lib_words and link_rules (cxx_modules
+//! is macOS's), then emcc's code generation in front of
 //! the words; a link takes mode_words and lib_words, then is emcc's, not
 //! zig's: `Result.run`. linker_args is zig's and does not apply to emcc.
 const std = @import("std");
@@ -42,6 +46,7 @@ const mode_words = @import("mode_words.zig");
 const linker_args = @import("linker_args.zig");
 const lib_words = @import("lib_words.zig");
 const link_rules = @import("link_rules.zig");
+const cxx_modules = @import("cxx_modules.zig");
 const emscripten = @import("emscripten.zig");
 
 /// The program the words were given to.
@@ -129,7 +134,8 @@ pub fn rewrite(
             const mode = try mode_words.rewrite(allocator, in);
             const words = try linker_args.rewrite(allocator, mode);
             const libs = try lib_words.rewrite(allocator, target, words);
-            return .{ .out = try link_rules.rewrite(allocator, target, env, facts, libs) };
+            const mods = try cxx_modules.rewrite(allocator, tool == .cxx, target, libs);
+            return .{ .out = try link_rules.rewrite(allocator, target, env, facts, mods) };
         },
         // linker words come without -Wl, and -Xlinker: no rule yet
         .ld => return .{ .out = .{ .words = in } },
