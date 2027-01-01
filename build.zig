@@ -62,6 +62,38 @@ pub fn build(b: *std.Build) void {
         ).step);
     }
 
+    // the macOS finalization shim (src/shim/macho_dso.zig), one object per
+    // arch, as dso_fini
+    for ([_]std.Target.Cpu.Arch{ .x86_64, .aarch64 }) |arch| {
+        const macos = b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .macos });
+        b.getInstallStep().dependOn(&b.addInstallFile(
+            machoDso(b, macos).getEmittedBin(),
+            b.fmt("lib/{t}-macos/macho_dso.o", .{arch}),
+        ).step);
+    }
+    // its test (tests/macho_dso/), on macOS hosts: a C library with a
+    // destructor, linked with the shim, runs it at dlclose
+    if (b.graph.host.result.os.tag == .macos) {
+        const host = b.resolveTargetQuery(.{ .cpu_arch = b.graph.host.result.cpu.arch, .os_tag = .macos });
+        const prog_m = b.addExecutable(.{
+            .name = "macho-dso-test",
+            .root_module = b.createModule(.{ .target = host, .optimize = optimize, .link_libc = true }),
+        });
+        prog_m.root_module.addCSourceFile(.{ .file = b.path("tests/macho_dso/main.c") });
+        const lib_m = b.addLibrary(.{
+            .name = "macho-dso-with",
+            .linkage = .dynamic,
+            .root_module = b.createModule(.{ .target = host, .optimize = optimize, .link_libc = true }),
+        });
+        lib_m.root_module.addObject(machoDso(b, host));
+        lib_m.root_module.addCSourceFile(.{ .file = b.path("tests/macho_dso/lib.c") });
+        const run_m = b.addRunArtifact(prog_m);
+        run_m.addArtifactArg(lib_m);
+        run_m.expectStdOutEqual("fini ran\nclosed\n");
+        run_m.expectExitCode(0);
+        test_step.dependOn(&run_m.step);
+    }
+
     // its test (tests/dso_fini/), on linux-gnu hosts: a C++ shared library
     // linked with the shim runs its static destructor at dlclose, one
     // linked without it does not. The target is named (the host's arch,
@@ -173,6 +205,20 @@ pub fn build(b: *std.Build) void {
         fixture.root_module.addObjectFile(libzstd);
         test_step.dependOn(&b.addRunArtifact(fixture).step);
     }
+}
+
+/// src/shim/macho_dso.zig as one object for a macOS target: as dsoFini
+fn machoDso(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
+    return b.addObject(.{
+        .name = "macho_dso",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/shim/macho_dso.zig"),
+            .target = target,
+            .optimize = .ReleaseSmall,
+            .strip = true,
+            .pic = true,
+        }),
+    });
 }
 
 /// src/shim/dso_fini.zig as one object for a linux-gnu target: ReleaseSmall,
