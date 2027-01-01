@@ -9,6 +9,10 @@
 //! 1. mode_words.zig (register D-23, ZT-015): `-E` with `-c`, every
 //!    `-c` dropped, as gcc and clang let -E win; for `cc` and `cxx`, on
 //!    every target.
+//! 1b. compile_words.zig (M-24): a command that only compiles loses its
+//!    library and linker words (-l, -L, -framework, -Wl, -Xlinker,
+//!    library files), which zig would copy into the object. For `cc`
+//!    and `cxx`, on every target. After mode_words.
 //! 2. linker_args.zig (register M-2): linker options zig cc cannot
 //!    take, out of -Wl, and -Xlinker; for `cc` and `cxx`, on every
 //!    target.
@@ -43,6 +47,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const mode_words = @import("mode_words.zig");
+const compile_words = @import("compile_words.zig");
 const linker_args = @import("linker_args.zig");
 const lib_words = @import("lib_words.zig");
 const link_rules = @import("link_rules.zig");
@@ -131,7 +136,7 @@ pub fn rewrite(
     switch (tool) {
         .cc, .cxx => {
             if (emscripten.is(target)) return emscriptenRewrite(allocator, tool, target, env, facts, in);
-            const mode = try mode_words.rewrite(allocator, in);
+            const mode = try compile_words.rewrite(allocator, try mode_words.rewrite(allocator, in));
             const words = try linker_args.rewrite(allocator, mode);
             const libs = try lib_words.rewrite(allocator, target, words);
             const mods = try cxx_modules.rewrite(allocator, tool == .cxx, target, libs);
@@ -146,7 +151,7 @@ pub fn rewrite(
 fn emscriptenRewrite(a: Allocator, tool: Tool, target: []const u8, env: Env, facts: Facts, in: []const []const u8) Allocator.Error!Result {
     const root = facts.emscripten orelse return .{ .fail = try std.fmt.allocPrint(a, "no Emscripten for {s}: the caller gives Facts.emscripten, the root of emscripten-forge's emscripten package (bin/emcc, opt/emsdk)", .{target}) };
     const cxx = tool == .cxx;
-    const mode = try mode_words.rewrite(a, in);
+    const mode = try compile_words.rewrite(a, try mode_words.rewrite(a, in));
     if (emscripten.isLink(mode)) {
         const libs = try lib_words.rewrite(a, target, mode);
         const pairs = try a.alloc([2][]const u8, 1);

@@ -15,10 +15,12 @@ The zig version is 0.17.1.
 |---|---|
 | `src/shim/setjmp.zig` | x86_64-windows-gnu link shim: objects from upstream zig and from conda-forge zig link together (register M-3) |
 | `src/shim/dso_fini.zig` | linux-gnu shared-library finalization object: crtbeginS.o's `__dso_handle` and `.fini_array` call of `__cxa_finalize`, which zig's shared links lack; without it a library's C++ static destructors run at exit after `dlclose` unmapped them, and the process crashes |
+| `src/shim/macho_dso.zig` | macOS dylib and bundle exit-handler object: a hidden `__cxa_atexit` that passes an address in the image's text, where zig's Mach-O linker puts `___dso_handle` in `__DATA`; without it a library's C destructors and C++ static destructors run at exit after `dlclose` unmapped it, and the process crashes |
 | `src/root.zig` | root of the shared Zig code; the wrapper core lands here (M-1) |
 | `src/rewrite.zig` | `rewrite(allocator, tool, target, env, facts, in)`, the entry point the test table tests; one step per rule group |
 | `src/targets.zig` | the targets the repositories build for, one record per conda subdir: OS, CPU, zig triple, zig-libs directory, flang triple; the Emscripten version the table's rows passed with. No dependency on `rewrite`: root.zig and build.zig both export it |
 | `src/emscripten.zig` | rule group E-1: an Emscripten target (wasm32, wasm64). A compile is zig's with emcc's code generation first; a link is emcc's or em++'s (`Result.run`), a `-shared` link a side module |
+| `src/compile_words.zig` | rule group M-24: a command that only compiles (`-c`, `-S`, `-E`, `-M`, `-MM`, `-fsyntax-only`) loses its library and linker words (`-l`, `-L`, `-framework`, `-Wl,`, `-Xlinker`, library files), which zig 0.17.1 copies into the object |
 | `src/mode_words.zig` | rule group D-23: `-E` with `-c`, every `-c` dropped, as gcc and clang let `-E` win |
 | `src/linker_args.zig` | rule group M-2: linker options zig cc cannot take, out of `-Wl,` and `-Xlinker` |
 | `src/lib_words.zig` | rule group M-5: the two-word `-l <name>` as `-l<name>`, and on Windows `-lsynchronization` as `-lapi-ms-win-core-synch-l1-2-0` |
@@ -31,14 +33,17 @@ The zig version is 0.17.1.
 | `tests/table/` | the shared wrapper test table, its format and its runner (`runner.zig`) |
 | `tests/shim/` | setjmp/longjmp across two objects, linked with the shim |
 | `tests/dso_fini/` | a C++ shared library's static destructor at `dlclose`, with and without the dso_fini object (`zig build test` on linux-gnu hosts) |
+| `tests/macho_dso/` | a C library's destructor at `dlclose`, with the macho_dso object (`zig build test` on macOS hosts) |
 | `tools/tree-hash.zig` | one sha256 for a directory tree, to check a vendored copy |
 | `tools/canonicalize-conda/` | makes a rattler-build `.conda` byte-for-byte reproducible (register M-10): the Python reference, its Zig port, the fixture and vectors |
 
 ```sh
 zig build        # zig-out/lib/x86_64-windows-gnu/setjmp-shim.o,
-                 # zig-out/lib/{x86_64,aarch64}-linux-gnu/dso_fini.o
+                 # zig-out/lib/{x86_64,aarch64}-linux-gnu/dso_fini.o,
+                 # zig-out/lib/{x86_64,aarch64}-macos/macho_dso.o
 zig build test   # unit tests, the test table, the dso_fini test (linux-gnu
-                 # hosts); zig-out/bin/setjmp-shim-test.exe
+                 # hosts), the macho_dso test (macOS hosts);
+                 # zig-out/bin/setjmp-shim-test.exe
 zig build test -Dzig=upstream   # also the table rows for that zig (or conda_forge)
 zig build test -Dzig-libs=<env>/zig-libs/<triple>   # also canonicalize-conda's
                  # fixture test, and zig-out/bin/canonicalize-conda (libzstd from zig-zstd)
@@ -108,7 +113,14 @@ The table gains tests/table/cxx-modules.zon. No API change.
 `src/shim/dso_fini.zig` is new: the finalization object a wrapper
 links first into every linux-gnu shared link (see "The dso_fini
 object"); r-zig-pixi's copy moved here, so each repository builds it
-from its vendored core.
+from its vendored core. Changes in v0.8.0: rule group M-24
+(`ztc.compile_words`) is a step of `rewrite`, after D-23: a command
+that only compiles loses its library and linker words, which zig 0.17.1
+copies into the object (`zig cc -c a.c -L<dir> -lz` holds the libz.a
+objects a.c needs, and two such objects collide at the link). The table gains
+tests/table/compile-words.zon. `src/shim/macho_dso.zig` is new: the
+macOS counterpart of the dso_fini object (see "The macho_dso object").
+M-23's text names zig's own macOS headers too. No API change.
 
 ## Emscripten targets
 
@@ -176,6 +188,30 @@ weak here.
 Tested by `zig build test` on linux-gnu hosts (`tests/dso_fini/`): a
 C++ static destructor in a zig-linked shared library runs at `dlclose`
 with the object, and does not without it.
+
+## The macho_dso object
+
+zig's Mach-O linker (0.17.1) gives `___dso_handle` an address in
+`__DATA,__data`, where Apple's linker gives the image's start. clang
+registers C destructors and C++ static destructors with
+`__cxa_atexit(f, arg, &__dso_handle)`, and libSystem runs at `dlclose`
+only the handlers whose handle lies in the closed image's text: the
+handler stays registered, and `exit` calls code that is gone (SIGSEGV).
+Images with thread-local variables are never unloaded, so libraries
+with zig's libc++ did not show it; C libraries do.
+
+`src/shim/macho_dso.zig` is a hidden `__cxa_atexit` that calls
+libSystem's (found with `dlsym`) with an address in the image's own
+text. Being hidden, it binds every call in the image, those of archives
+compiled earlier too. Compile it as the dso_fini object (`zig build`
+installs one per macOS arch) and link it into every macOS dylib and
+bundle (`-dynamiclib`, `-bundle`), leaving it out with `-nostartfiles`
+or `-nostdlib`. An own `___dso_handle` does not work: zig's linker
+refuses a second definition.
+
+Tested by `zig build test` on macOS hosts (`tests/macho_dso/`): the
+destructor runs at `dlclose`. Without the object the same library ends
+the program with SIGSEGV at exit (arm64 and x86_64, macOS 26 and 27).
 
 ## Vendoring
 

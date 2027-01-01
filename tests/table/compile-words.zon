@@ -1,0 +1,61 @@
+// Rule group M-24: no library or linker word on a command that only
+// compiles (src/compile_words.zig); format: README.md. zig copies a
+// static library named on a compile into the object, and two such
+// objects collide at the link (r-zig-pixi just-works, CRAN's Rhpc,
+// 2027-01-01).
+.{
+    .{
+        .id = "M24-001",
+        .tool = .cc,
+        .target = "any",
+        .in = .{ "-O2", "-I/z/include", "-L/z/lib", "-lz", "-c", "a.c", "-o", "a.o" },
+        .out = .{ "-O2", "-I/z/include", "-c", "a.c", "-o", "a.o" },
+        .rule = .drop,
+        .why = "pkg-config --cflags --libs in a package's compile flags: zig put libz.a's objects into a.o",
+    },
+    .{
+        .id = "M24-002",
+        .tool = .cc,
+        .target = "x86_64-linux-gnu",
+        .in = .{ "-c", "a.c", "-L", "/m/lib", "-l", "mpi", "-Wl,-rpath,/m/lib", "-Xlinker", "-s" },
+        .out = .{ "-c", "a.c" },
+        .rule = .drop,
+        .why = "mpicc -show's words on a compile: two-word -L and -l, -Wl, and -Xlinker go too",
+    },
+    .{
+        .id = "M24-003",
+        .tool = .cxx,
+        .target = "aarch64-macos-none",
+        .in = .{ "-std=gnu++17", "-c", "a.cpp", "-framework", "Accelerate", "/z/lib/libz.a", "-o", "a.o" },
+        .out = .{ "-std=gnu++17", "-c", "a.cpp", "-o", "a.o", "-fno-cxx-modules" },
+        .rule = .rewrite,
+        .why = "a framework and an archive on a macOS C++ compile go; M-23 then adds its flag",
+    },
+    .{
+        .id = "M24-004",
+        .tool = .cc,
+        .target = "x86_64-linux-gnu",
+        .in = .{ "-shared", "-o", "p.so", "a.o", "-L/z/lib", "-lz", "-Wl,-rpath,/z/lib" },
+        .out = .{ "-shared", "-o", "p.so", "a.o", "-L/z/lib", "-lz", "-Wl,-rpath,/z/lib" },
+        .rule = .keep,
+        .why = "a link keeps its libraries",
+    },
+    .{
+        .id = "M24-005",
+        .tool = .cc,
+        .target = "x86_64-linux-gnu",
+        .in = .{ "-E", "a.c", "-lm", "-o", "a.i" },
+        .out = .{ "-E", "a.c", "-o", "a.i" },
+        .rule = .drop,
+        .why = "preprocessing links nothing either",
+    },
+    .{
+        .id = "M24-006",
+        .tool = .cc,
+        .target = "x86_64-linux-gnu",
+        .in = .{ "-c", "a.c", "-o", "libx.a", "-MF", "-lz.d" },
+        .out = .{ "-c", "a.c", "-o", "libx.a", "-MF", "-lz.d" },
+        .rule = .keep,
+        .why = "an option's value is no library (-o, -MF)",
+    },
+}
