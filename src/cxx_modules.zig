@@ -11,8 +11,13 @@
 //! for it); every later <float.h> or <cfloat> then adds nothing, and
 //! DBL_MAX, FLT_MAX and the rest stay undefined ("use of undeclared
 //! identifier 'DBL_MAX'"). zig 0.17.1's libc++ (clang 22.1.8) works this
-//! way; Apple's clang with Apple's libc++ does not fail, and SDKs 13.3 to
-//! 26.5 have no such lines. On a macOS 27.2.1 host, of 225 CRAN packages
+//! way; Apple's clang with Apple's libc++ does not fail. Apple's SDKs 13.3
+//! to 26.5 have no such lines, but zig 0.17.1's own macOS headers
+//! (lib/libc/include/any-darwin-any/math.h) do, so a macOS compile with
+//! no SDK (a cross compile) fails the same way (libs-zig-pixi, with
+//! -D__need_float_float= as its own cure since its slice7). LLVM removed
+//! libc++'s float.h wrapper after LLVM 22 (llvm-project 501645cbebf7):
+//! the rule can go once zig ships that libc++. On a macOS 27.2.1 host, of 225 CRAN packages
 //! built from source with -std=gnu++20 (R's default), lobstr, nanoarrow
 //! and rgl failed, and seven that depend on them (arrow, purrr, tidyr,
 //! ...).
