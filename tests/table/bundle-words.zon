@@ -1,0 +1,33 @@
+// Rule group M-25: a macOS bundle link is a dylib link
+// (src/bundle_words.zig); format: README.md. zig 0.17.1 ignores -bundle
+// and links an executable, or panics with dynamic_lookup (r-zig-pixi
+// just-works F138: CRAN's rswipl, Rduckhts).
+.{
+    .{
+        .id = "M25-001",
+        .tool = .cc,
+        .target = "aarch64-macos-none",
+        .in = .{ "-bundle", "-Wl,-undefined,dynamic_lookup", "a.o", "-o", "p.so" },
+        .out = .{ "-dynamiclib", "-Wl,-undefined,dynamic_lookup", "a.o", "-o", "p.so" },
+        .rule = .rewrite,
+        .why = "CMake's MODULE library on macOS: zig links -dynamiclib, not -bundle",
+    },
+    .{
+        .id = "M25-002",
+        .tool = .cxx,
+        .target = "x86_64-macos.13.0-none",
+        .in = .{ "-bundle", "-bundle_loader", "/usr/bin/swipl", "a.o", "-o", "p.so" },
+        .out = .{ "-dynamiclib", "a.o", "-o", "p.so" },
+        .rule = .rewrite,
+        .why = "-bundle_loader names the program a bundle binds to; a dylib link takes none",
+    },
+    .{
+        .id = "M25-003",
+        .tool = .cc,
+        .target = "x86_64-linux-gnu",
+        .in = .{ "-shared", "a.o", "-o", "p.so" },
+        .out = .{ "-shared", "a.o", "-o", "p.so" },
+        .rule = .keep,
+        .why = "not macOS",
+    },
+}

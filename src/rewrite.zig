@@ -13,6 +13,9 @@
 //!    library and linker words (-l, -L, -framework, -Wl, -Xlinker,
 //!    library files), which zig would copy into the object. For `cc`
 //!    and `cxx`, on every target. After mode_words.
+//! 1c. bundle_words.zig (M-25): on macOS targets, a link's -bundle
+//!    becomes -dynamiclib and -bundle_loader <file> goes (zig does not
+//!    know -bundle). For `cc` and `cxx`. After compile_words.
 //! 2. linker_args.zig (register M-2): linker options zig cc cannot
 //!    take, out of -Wl, and -Xlinker; for `cc` and `cxx`, on every
 //!    target.
@@ -48,6 +51,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const mode_words = @import("mode_words.zig");
 const compile_words = @import("compile_words.zig");
+const bundle_words = @import("bundle_words.zig");
 const linker_args = @import("linker_args.zig");
 const lib_words = @import("lib_words.zig");
 const link_rules = @import("link_rules.zig");
@@ -137,7 +141,7 @@ pub fn rewrite(
         .cc, .cxx => {
             if (emscripten.is(target)) return emscriptenRewrite(allocator, tool, target, env, facts, in);
             const mode = try compile_words.rewrite(allocator, try mode_words.rewrite(allocator, in));
-            const words = try linker_args.rewrite(allocator, mode);
+            const words = try linker_args.rewrite(allocator, try bundle_words.rewrite(allocator, target, mode));
             const libs = try lib_words.rewrite(allocator, target, words);
             const mods = try cxx_modules.rewrite(allocator, tool == .cxx, target, libs);
             return .{ .out = try link_rules.rewrite(allocator, target, env, facts, mods) };

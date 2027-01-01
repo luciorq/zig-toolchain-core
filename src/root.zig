@@ -35,6 +35,9 @@ pub const lib_words = @import("lib_words.zig");
 /// Rule groups M-6 and D-10: strip, NOICF and -Brepro on links.
 pub const link_rules = @import("link_rules.zig");
 
+/// Rule group M-25: a macOS -bundle link as a -dynamiclib link.
+pub const bundle_words = @import("bundle_words.zig");
+
 /// Rule group M-24: no library or linker word on a command that only
 /// compiles.
 pub const compile_words = @import("compile_words.zig");

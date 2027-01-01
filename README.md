@@ -21,6 +21,7 @@ The zig version is 0.17.1.
 | `src/targets.zig` | the targets the repositories build for, one record per conda subdir: OS, CPU, zig triple, zig-libs directory, flang triple; the Emscripten version the table's rows passed with. No dependency on `rewrite`: root.zig and build.zig both export it |
 | `src/emscripten.zig` | rule group E-1: an Emscripten target (wasm32, wasm64). A compile is zig's with emcc's code generation first; a link is emcc's or em++'s (`Result.run`), a `-shared` link a side module |
 | `src/compile_words.zig` | rule group M-24: a command that only compiles (`-c`, `-S`, `-E`, `-M`, `-MM`, `-fsyntax-only`) loses its library and linker words (`-l`, `-L`, `-framework`, `-Wl,`, `-Xlinker`, library files), which zig 0.17.1 copies into the object |
+| `src/bundle_words.zig` | rule group M-25: on macOS targets a link's `-bundle` becomes `-dynamiclib` and `-bundle_loader <file>` goes: zig 0.17.1 ignores `-bundle` (it links an executable, or its Mach-O linker panics with `-undefined dynamic_lookup`), and dlopen loads a dylib as it loads a bundle |
 | `src/mode_words.zig` | rule group D-23: `-E` with `-c`, every `-c` dropped, as gcc and clang let `-E` win |
 | `src/linker_args.zig` | rule group M-2: linker options zig cc cannot take, out of `-Wl,` and `-Xlinker` |
 | `src/lib_words.zig` | rule group M-5: the two-word `-l <name>` as `-l<name>`, and on Windows `-lsynchronization` as `-lapi-ms-win-core-synch-l1-2-0` |
@@ -121,6 +122,13 @@ objects a.c needs, and two such objects collide at the link). The table gains
 tests/table/compile-words.zon. `src/shim/macho_dso.zig` is new: the
 macOS counterpart of the dso_fini object (see "The macho_dso object").
 M-23's text names zig's own macOS headers too. No API change.
+Changes in v0.9.0: rule group M-25 (`ztc.bundle_words`) is a step of
+`rewrite`, after M-24: on macOS targets a link's `-bundle` becomes
+`-dynamiclib`, and `-bundle_loader` with its value is dropped. zig
+0.17.1 ignores `-bundle`: it links an executable ("undefined symbol:
+_main"), or with `-Wl,-undefined,dynamic_lookup` its Mach-O linker
+panics. CMake's MODULE libraries link with `-bundle` on macOS. The
+table gains tests/table/bundle-words.zon. No API change.
 
 ## Emscripten targets
 
