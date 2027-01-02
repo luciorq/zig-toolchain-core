@@ -133,6 +133,28 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    // rule group M-26 (src/crt_names.zig): compiler_rt again, without the
+    // names the C library has, and its test on linux-gnu hosts: a program
+    // with an __int128 division takes exp from glibc with the archive
+    // (exp(1) == M_E, status 0) and from zig's compiler_rt without it
+    // (status 1)
+    if (b.graph.host.result.os.tag == .linux and b.graph.host.result.abi.isGnu()) {
+        const host = b.resolveTargetQuery(.{ .cpu_arch = b.graph.host.result.cpu.arch, .os_tag = .linux, .abi = .gnu });
+        const crt = crtArchive(b, crtNamesTool(b), host);
+        for ([_]bool{ true, false }) |with| {
+            const crt_prog = b.addExecutable(.{
+                .name = if (with) "crt-with" else "crt-without",
+                .root_module = b.createModule(.{ .target = host, .optimize = .ReleaseFast, .link_libc = true }),
+            });
+            crt_prog.root_module.addCSourceFile(.{ .file = b.path("tests/crt_names/main.c") });
+            if (with) crt_prog.root_module.linkLibrary(crt);
+            crt_prog.root_module.linkSystemLibrary("m", .{});
+            const crt_run = b.addRunArtifact(crt_prog);
+            crt_run.expectExitCode(if (with) 0 else 1);
+            test_step.dependOn(&crt_run.step);
+        }
+    }
+
     // unit tests of the Zig sources
     const unit = b.addTest(.{
         .root_module = b.createModule(.{
@@ -205,6 +227,70 @@ pub fn build(b: *std.Build) void {
         fixture.root_module.addObjectFile(libzstd);
         test_step.dependOn(&b.addRunArtifact(fixture).step);
     }
+}
+
+/// The lib directory of the zig that runs this build, found as zig finds
+/// it beside its binary: <dir>/lib (ziglang.org's archives, PyPI's
+/// ziglang) or <dir>/../lib/zig (conda-forge's), the first that has
+/// compiler_rt.zig. (zig 0.17's std.Build has no field for it.)
+pub fn zigLibDir(b: *std.Build) []const u8 {
+    const io = b.graph.io;
+    const cwd = std.Io.Dir.cwd();
+    const exe = cwd.realPathFileAlloc(io, b.graph.zig_exe, b.allocator) catch b.graph.zig_exe;
+    const dir = std.fs.path.dirname(exe) orelse ".";
+    for ([_][]const u8{ "lib", "../lib/zig", "../lib" }) |rel| {
+        const cand = b.pathJoin(&.{ dir, rel });
+        cwd.access(io, b.pathJoin(&.{ cand, "compiler_rt.zig" }), .{}) catch continue;
+        return cand;
+    }
+    std.debug.panic("zig-toolchain-core: no compiler_rt.zig beside {s} (lib/, ../lib/zig/)", .{exe});
+}
+
+/// tools/crt-names.zig, for the machine that runs the build
+pub fn crtNamesTool(b: *std.Build) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{
+        .name = "crt-names",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/crt-names.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    exe.root_module.addImport("zig_toolchain_core", b.createModule(.{ .root_source_file = b.path("src/root.zig") }));
+    return exe;
+}
+
+/// zig's compiler_rt, from the zig that runs this build (its lib
+/// directory's compiler_rt.zig and compiler_rt/), with rule group M-26
+/// (src/crt_names.zig): a static library for `target`, built with libc
+/// (the rule asks builtin.link_libc), ReleaseFast and position
+/// independent, as zig builds its own. Linked before zig's, it takes
+/// zig's place in the link.
+pub fn crtArchive(b: *std.Build, tool: *std.Build.Step.Compile, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
+    const lib_dir = zigLibDir(b);
+    const run = b.addRunArtifact(tool);
+    run.addFileArg(.{ .cwd_relative = b.pathJoin(&.{ lib_dir, "compiler_rt.zig" }) });
+    const root = run.addOutputFileArg("compiler_rt.zig");
+    const tree = b.addWriteFiles();
+    _ = tree.addCopyDirectory(.{ .cwd_relative = b.pathJoin(&.{ lib_dir, "compiler_rt" }) }, "compiler_rt", .{});
+    const src = tree.addCopyFile(root, "compiler_rt.zig");
+    return b.addLibrary(.{
+        .name = "ztc_crt",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .root_source_file = src,
+            .target = target,
+            .optimize = .ReleaseFast,
+            .pic = true,
+            .link_libc = true,
+            .stack_protector = false,
+            .stack_check = false,
+            .sanitize_c = .off,
+            .strip = true,
+            // as zig builds its own: no call of memcpy, memset, ... for a
+            // loop in the very functions that are memcpy and memset
+            .no_builtin = true,
+        }),
+    });
 }
 
 /// src/shim/macho_dso.zig as one object for a macOS target: as dsoFini

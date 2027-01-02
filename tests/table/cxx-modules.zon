@@ -82,9 +82,9 @@
         .tool = .cxx,
         .target = "aarch64-windows-gnu",
         .in = .{ "-std=gnu++20", "-c", "a.cpp", "-o", "a.o" },
-        .out = .{ "-std=gnu++20", "-c", "a.cpp", "-o", "a.o" },
-        .rule = .keep,
-        .why = "macOS only",
+        .out = .{ "-std=gnu++20", "-c", "a.cpp", "-o", "a.o", "-include", "signal.h" },
+        .rule = .rewrite,
+        .why = "M-23 is macOS only: no -fno-cxx-modules; M-27 adds its include on Windows",
     },
     .{
         .id = "M23-010",
