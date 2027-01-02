@@ -27,6 +27,10 @@
 //! 4. cxx_modules.zig (M-23): on macOS targets, a C++ compile gets
 //!    -fno-cxx-modules (Apple's SDK 27 math.h and libc++'s float.h). For
 //!    `cxx`, and `cc` with C++ inputs. After lib_words.
+//! 4b. cxx_signal.zig (M-27): on Windows targets, a C++ compile gets
+//!    -include signal.h (Rtools' <mutex> and <thread> bring it through
+//!    pthread.h, zig's libc++ does not). For `cxx`, and `cc` with C++
+//!    inputs. After cxx_modules.
 //! 5. link_rules.zig (M-6, D-10): on linux and macOS links,
 //!    -Wl,--strip-debug when nothing asks for debug info (it reads
 //!    `facts.debug_inputs`); on Windows image links, /OPT:NOICF in
@@ -56,6 +60,7 @@ const linker_args = @import("linker_args.zig");
 const lib_words = @import("lib_words.zig");
 const link_rules = @import("link_rules.zig");
 const cxx_modules = @import("cxx_modules.zig");
+const cxx_signal = @import("cxx_signal.zig");
 const emscripten = @import("emscripten.zig");
 
 /// The program the words were given to.
@@ -143,7 +148,7 @@ pub fn rewrite(
             const mode = try compile_words.rewrite(allocator, try mode_words.rewrite(allocator, in));
             const words = try linker_args.rewrite(allocator, try bundle_words.rewrite(allocator, target, mode));
             const libs = try lib_words.rewrite(allocator, target, words);
-            const mods = try cxx_modules.rewrite(allocator, tool == .cxx, target, libs);
+            const mods = try cxx_signal.rewrite(allocator, tool == .cxx, target, try cxx_modules.rewrite(allocator, tool == .cxx, target, libs));
             return .{ .out = try link_rules.rewrite(allocator, target, env, facts, mods) };
         },
         // linker words come without -Wl, and -Xlinker: no rule yet

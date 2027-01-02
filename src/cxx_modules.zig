@@ -67,7 +67,7 @@ pub fn wanted(cxx_tool: bool, target: []const u8, words: []const []const u8) boo
 }
 
 /// A `-x` word for C++ or Objective-C++, or an input with a C++ suffix.
-fn namesCxx(words: []const []const u8) bool {
+pub fn namesCxx(words: []const []const u8) bool {
     for (words, 0..) |w, i| {
         const lang: ?[]const u8 = if (mem.eql(u8, w, "-x"))
             (if (i + 1 < words.len) words[i + 1] else null)
@@ -79,7 +79,7 @@ fn namesCxx(words: []const []const u8) bool {
 }
 
 /// A mode word that compiles without linking, or a source input.
-fn compiles(words: []const []const u8) bool {
+pub fn compiles(words: []const []const u8) bool {
     for (words, 0..) |w, i| {
         for ([_][]const u8{ "-c", "-S", "-E", "-M", "-MM", "-fsyntax-only" }) |f| if (mem.eql(u8, w, f)) return true;
         if (isInput(words, i) and (hasSuffix(w, &cxx_suffixes) or hasSuffix(w, &c_suffixes))) return true;

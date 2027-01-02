@@ -1,0 +1,42 @@
+// Rule group M-27: -include signal.h in C++ compiles for Windows targets
+// (src/cxx_signal.zig); format: README.md. Rtools' libstdc++ brings
+// signal.h through pthread.h, zig's libc++ does not (r-zig-pixi
+// just-works F145: CRAN's reticulate, "undeclared identifier 'SIGINT'").
+.{
+    .{
+        .id = "M27-001",
+        .tool = .cxx,
+        .target = "x86_64-windows-gnu",
+        .in = .{ "-O2", "-c", "a.cpp", "-o", "a.o" },
+        .out = .{ "-O2", "-c", "a.cpp", "-o", "a.o", "-include", "signal.h" },
+        .rule = .rewrite,
+        .why = "reticulate's C++ uses SIGINT after <mutex>, <thread> and <string>",
+    },
+    .{
+        .id = "M27-002",
+        .tool = .cc,
+        .target = "aarch64-windows-gnu",
+        .in = .{ "-c", "a.cc", "-o", "a.o" },
+        .out = .{ "-c", "a.cc", "-o", "a.o", "-include", "signal.h" },
+        .rule = .rewrite,
+        .why = "a C++ input through zig cc",
+    },
+    .{
+        .id = "M27-003",
+        .tool = .cc,
+        .target = "x86_64-windows-gnu",
+        .in = .{ "-E", "-xc", "-DRC_INVOKED", "r.rc" },
+        .out = .{ "-E", "-xc", "-DRC_INVOKED", "r.rc" },
+        .rule = .keep,
+        .why = "windres' preprocessing is C",
+    },
+    .{
+        .id = "M27-004",
+        .tool = .cxx,
+        .target = "x86_64-linux-gnu",
+        .in = .{ "-c", "a.cpp" },
+        .out = .{ "-c", "a.cpp" },
+        .rule = .keep,
+        .why = "not Windows",
+    },
+}

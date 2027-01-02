@@ -22,6 +22,9 @@ The zig version is 0.17.1.
 | `src/emscripten.zig` | rule group E-1: an Emscripten target (wasm32, wasm64). A compile is zig's with emcc's code generation first; a link is emcc's or em++'s (`Result.run`), a `-shared` link a side module |
 | `src/compile_words.zig` | rule group M-24: a command that only compiles (`-c`, `-S`, `-E`, `-M`, `-MM`, `-fsyntax-only`) loses its library and linker words (`-l`, `-L`, `-framework`, `-Wl,`, `-Xlinker`, library files), which zig 0.17.1 copies into the object |
 | `src/bundle_words.zig` | rule group M-25: on macOS targets a link's `-bundle` becomes `-dynamiclib` and `-bundle_loader <file>` goes: zig 0.17.1 ignores `-bundle` (it links an executable, or its Mach-O linker panics with `-undefined dynamic_lookup`), and dlopen loads a dylib as it loads a bundle |
+| `src/cxx_signal.zig` | rule group M-27: `-include signal.h` in C++ compiles for Windows targets: Rtools' libstdc++ brings signal.h through pthread.h, zig's libc++ does not, so C++ code that uses SIGINT after <mutex> or <thread> fails ("undeclared identifier 'SIGINT'") |
+| `src/crt_names.zig` | rule group M-26: compiler_rt.zig's text with `symbol()` leaving out the names the linked C library has (glibc's and macOS' exp, log, sin, cos, tan, fma, fmod, exp2, log2, log10 in double, float and long double, glibc's sincos; ucrt's double and float ones), for a compiler_rt built again and linked before zig's: zig 0.17.1's one-object compiler_rt otherwise brings its own exp and the rest into every link that needs any helper from it |
+| `tools/crt-names.zig` | applies M-26 to a compiler_rt.zig at build time; `crtArchive` in build.zig builds the archive from the running zig's own sources |
 | `src/mode_words.zig` | rule group D-23: `-E` with `-c`, every `-c` dropped, as gcc and clang let `-E` win |
 | `src/linker_args.zig` | rule group M-2: linker options zig cc cannot take, out of `-Wl,` and `-Xlinker` |
 | `src/lib_words.zig` | rule group M-5: the two-word `-l <name>` as `-l<name>`, and on Windows `-lsynchronization` as `-lapi-ms-win-core-synch-l1-2-0` |
@@ -129,6 +132,20 @@ Changes in v0.9.0: rule group M-25 (`ztc.bundle_words`) is a step of
 _main"), or with `-Wl,-undefined,dynamic_lookup` its Mach-O linker
 panics. CMake's MODULE libraries link with `-bundle` on macOS. The
 table gains tests/table/bundle-words.zon. No API change.
+Changes in v0.10.0: rule group M-26 (`ztc.crt_names`, tools/crt-names.zig,
+build.zig's `crtArchive` and `zigLibDir`): zig's compiler_rt built again
+from the running zig's lib directory, without the names the linked C
+library has. zig 0.17.1's compiler_rt is one object with weak exp, log,
+sin, cos, tan, ...; a link that needs any of its helpers (an __int128
+division) took those instead of the C library's: exp(1) one ulp above
+M_E, about 10% of exp values different from glibc's. Linked before
+zig's, the archive gives the helpers and leaves the functions to the C
+library. `zig build test` on linux-gnu hosts checks it with and without
+the archive (tests/crt_names/). Rule group M-27 (`ztc.cxx_signal`) is a
+step of `rewrite` after M-23: a C++ compile for a Windows target gets
+`-include signal.h`, as Rtools' headers give it in effect (CRAN's
+reticulate). The table gains tests/table/cxx-signal.zon; M23-009 now
+expects M-27's include. No API change.
 
 ## Emscripten targets
 

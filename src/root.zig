@@ -35,6 +35,13 @@ pub const lib_words = @import("lib_words.zig");
 /// Rule groups M-6 and D-10: strip, NOICF and -Brepro on links.
 pub const link_rules = @import("link_rules.zig");
 
+/// Rule group M-27: -include signal.h in C++ compiles for Windows targets.
+pub const cxx_signal = @import("cxx_signal.zig");
+
+/// Rule group M-26: R's exp, log, sin, ... from the C library, not from
+/// zig's compiler_rt (compiler_rt.zig's text for an archive built again).
+pub const crt_names = @import("crt_names.zig");
+
 /// Rule group M-25: a macOS -bundle link as a -dynamiclib link.
 pub const bundle_words = @import("bundle_words.zig");
 
